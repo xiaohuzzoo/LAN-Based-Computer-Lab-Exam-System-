@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>考试系统 - 在线答题大屏</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-light: #eff6ff;
+            --success: #16a34a;
+            --success-light: #f0fdf4;
+            --danger: #dc2626;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text: #0f172a;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        /* 左侧固定看板 */
+        .sidebar { width: 320px; background: #1e293b; color: white; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; box-shadow: 4px 0 15px rgba(0,0,0,0.1); z-index: 10; }
+        .info-card { background: #334155; padding: 1.25rem; border-radius: 0.5rem; }
+        .info-card h2 { font-size: 1.1rem; margin-bottom: 0.75rem; color: #38bdf8; display: flex; align-items: center; gap: 0.4rem; }
+        .info-item { font-size: 0.9rem; color: #cbd5e1; margin-bottom: 0.4rem; }
+        
+        .timer-box { background: #0f172a; padding: 1rem; border-radius: 0.5rem; text-align: center; border: 1px solid #334155; }
+        .timer-box p { font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.25rem; }
+        .timer-box h3 { font-size: 1.8rem; color: #f59e0b; font-family: monospace; font-weight: bold; }
+        
+        /* 实时联动答题卡面板 */
+        .card-panel { flex: 1; display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; }
+        .card-panel h4 { font-size: 0.9rem; color: #94a3b8; border-bottom: 1px solid #475569; padding-bottom: 0.4rem; }
+        .grid-container { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin-top: 0.25rem; }
+        .grid-item { height: 42px; background: #334155; border: 1px solid #475569; color: #94a3b8; border-radius: 0.375rem; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
+        .grid-item:hover { background: #475569; color: white; }
+        .grid-item.completed { background: var(--success); border-color: var(--success); color: white; }
+        .grid-item.active-nav { border: 2px solid #38bdf8; color: white; background: #475569; }
+
+        /* 右侧主体大屏 */
+        .main-content { flex: 1; padding: 2rem 4rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem; position: relative; }
+        .exam-header { border-bottom: 3px solid var(--primary); padding-bottom: 1rem; margin-bottom: 0.5rem; }
+        .exam-title { font-size: 1.8rem; color: #0f172a; font-weight: 800; }
+        
+        /* 题目卡片 */
+        .question-card { display: none; background: var(--card-bg); border: 1px solid var(--border); border-radius: 0.75rem; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); flex-direction: column; gap: 1.25rem; position: relative; padding-bottom: 5rem; }
+        .question-card.active { display: flex; }
+        .q-title { font-size: 1.15rem; font-weight: 700; color: #0f172a; display: flex; align-items: flex-start; gap: 0.75rem; line-height: 1.5; }
+        .q-badge { background: var(--primary-light); color: var(--primary); font-size: 0.75rem; padding: 0.25rem 0.6rem; border-radius: 0.25rem; font-weight: 600; white-space: nowrap; margin-top: 0.1rem; }
+        
+        /* 选项样式 */
+        .options-list { display: flex; flex-direction: column; gap: 0.75rem; }
+        .option-item { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; transition: all 0.2s; }
+        .option-item:hover { background: #f8fafc; border-color: #cbd5e1; }
+        .option-item:has(input:checked) { background: var(--primary-light); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+        .option-item input { width: 1.2rem; height: 1.2rem; cursor: pointer; }
+        
+        /* 输入框配置 */
+        .blank-input { width: 100%; max-width: 500px; padding: 0.85rem 1.2rem; border: 2px solid var(--border); border-radius: 0.5rem; font-size: 1rem; outline: none; transition: border-color 0.2s; }
+        .blank-input:focus { border-color: var(--primary); }
+        .code-textarea { width: 100%; height: 280px; font-family: 'Fira Code', Consolas, monospace; font-size: 1rem; padding: 1.2rem; border: 1px solid #1e293b; border-radius: 0.5rem; background: #0f172a; color: #f8fafc; resize: vertical; line-height: 1.6; outline: none; }
+        
+        /* 交互状态面板 */
+        .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 0.25rem; border-top: 1px dashed var(--border); padding-top: 1rem; }
+        .btn-code-run { padding: 0.6rem 1.5rem; background: #7c3aed; color: white; border: none; border-radius: 0.375rem; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: background 0.2s; }
+        .btn-code-run:hover { background: #6d28d9; }
+        
+        .result-panel { padding: 0.6rem 1rem; border-radius: 0.375rem; font-size: 0.85rem; font-weight: 600; display: none; }
+        .res-ac { background: var(--success-light); color: var(--success); border: 1px solid #bbf7d0; }
+        .res-wa { background: #fef2f2; color: var(--danger); border: 1px solid #fee2e2; }
+        .no-exam-box { text-align: center; padding: 8rem 0; color: #64748b; width: 100%; }
+        
+        /* 翻页控制栏固定右下角 */
+        .page-navigation { position: absolute; right: 4rem; bottom: 2rem; display: flex; gap: 1rem; z-index: 10; }
+        .btn-page { padding: 0.65rem 1.5rem; background: #cbd5e1; color: #334155; border: none; border-radius: 0.375rem; font-weight: 600; font-size: 0.95rem; cursor: pointer; transition: all 0.2s; }
+        .btn-page:hover:not(:disabled) { background: #94a3b8; color: #0f172a; }
+        .btn-page:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-next-action { background: var(--primary); color: white; }
+        .btn-next-action:hover:not(:disabled) { background: #1d4ed8; color: white; }
+
+        /* 交卷大按钮样式 */
+        .btn-submit-exam { width: 100%; padding: 0.8rem; background: var(--danger); color: white; border: none; border-radius: 0.375rem; font-weight: bold; font-size: 1rem; cursor: pointer; margin-top: 1rem; transition: background 0.2s; }
+        .btn-submit-exam:hover { background: #b91c1c; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="info-card">
+            <h2>考生基本信息</h2>
+            <div class="info-item">考生姓名：<span id="sName">加载中...</span></div>
+            <div class="info-item">答题学号：<span id="sId">加载中...</span></div>
+            <div class="info-item">所属班级：<span id="sClass">加载中...</span></div>
+        </div>
+        
+        <div class="timer-box">
+            <p>距离考试结束还有</p>
+            <h3 id="clock">加载中...</h3>
+        </div>
+
+        <div class="card-panel">
+            <h4>答题卡快速导航</h4>
+            <div class="grid-container" id="answerCardGrid"></div>
+        </div>
+        
+        <button class="btn-submit-exam" onclick="submitEntireExam()">确认结束考试并交卷</button>
+    </div>
+
+    <div class="main-content">
+        <div id="examTitleContainer"></div>
+        <div id="mainContent">
+            <div class="no-exam-box">
+                <h2>正在安全连接服务器，拉取最新试卷...</h2>
+            </div>
+        </div>
+        
+        <div class="page-navigation" id="pageNavControls" style="display: none;">
+            <button class="btn-page" id="btnPrev" onclick="changeQuestion(-1)">上一题</button>
+            <button class="btn-page btn-next-action" id="btnNext" onclick="changeQuestion(1)">下一题</button>
+        </div>
+    </div>
+
+<script>
+    let currentExamId = null;
+    let timerInterval = null; 
+    let questionsData = []; 
+    let currentIdx = 0;
+    let examLocked = false;
+    let finalizingExam = false;
+    const savingObjectiveSet = new Set();
+    const submittingCodeSet = new Set();
+    const studentId = localStorage.getItem('student_id');
+
+    if (!studentId) {
+        alert("检测到登录过期，请重新登录验证身份！");
+        window.location.href = '/static/student_login.html';
+    } else {
+        document.getElementById('sName').innerText = localStorage.getItem('student_name');
+        document.getElementById('sId').innerText = studentId;
+        document.getElementById('sClass').innerText = localStorage.getItem('class_name');
+        fetchExamPaper();
+    }
+
+    function lockExamInteractions(locked) {
+        examLocked = locked;
+        document.querySelectorAll('input, textarea, select, button').forEach(el => {
+            if (el.id === 'btnPrev' || el.id === 'btnNext') {
+                return;
+            }
+            if (el.classList.contains('grid-item')) {
+                return;
+            }
+            el.disabled = locked;
+        });
+    }
+
+    async function handleServerRejection(response, result, fallbackMessage) {
+        const detail = result?.detail || result?.message || fallbackMessage;
+        if (response.status === 403 || (typeof detail === 'string' && (detail.includes('锁定') || detail.includes('交卷') || detail.includes('未处于进行中') || detail.includes('自动结束')))) {
+            alert(detail);
+            executeExit(false);
+            return true;
+        }
+        return false;
+    }
+
+    // 1. 获取并渲染试卷数据
+    async function fetchExamPaper() {
+        const container = document.getElementById('mainContent');
+        const titleContainer = document.getElementById('examTitleContainer');
+        const gridContainer = document.getElementById('answerCardGrid');
+        const navControls = document.getElementById('pageNavControls');
+        
+        try {
+            const response = await fetch(`/api/student/active_exam_questions?student_id=${studentId}`);
+            const result = await response.json();
+
+            if (result.status === 'no_exam') {
+                lockExamInteractions(true);
+                titleContainer.innerHTML = '';
+                container.innerHTML = `
+                    <div class="no-exam-box">
+                        <h2>${result.message || '当前没有激活状态的考场'}</h2>
+                        <p style="margin-top:0.5rem; color:#94a3b8;">监考老师尚未开启下发试卷或您已被封卷，请静候安排。</p>
+                    </div>`;
+                gridContainer.innerHTML = '';
+                navControls.style.display = 'none';
+                return;
+            }
+
+            currentExamId = result.exam_id;
+            questionsData = result.questions; 
+            lockExamInteractions(false);
+            
+            if(result.remaining_seconds !== undefined) {
+                startCountdown(result.remaining_seconds);
+            }
+            
+            titleContainer.innerHTML = `<div class="exam-header"><h1 class="exam-title">${result.exam_name}</h1></div>`;
+            
+            let html = "";
+            let gridHtml = "";
+
+            questionsData.forEach((q, idx) => {
+                let typeName = "";
+                let inputArea = "";
+                let actionBtn = `<div id="res_panel_${q.id}" class="result-panel"></div>`;
+                let isCompleted = q.saved_answer ? "completed" : "";
+
+                gridHtml += `<div class="grid-item ${isCompleted}" id="nav_q_${idx}" onclick="switchQuestion(${idx})">${idx + 1}</div>`;
+
+                if (q.question_type === 'single') {
+                    typeName = "单选题";
+                    const opts = q.options ? q.options.split(' ') : [];
+                    let optsHtml = "";
+                    opts.forEach(o => {
+                        if(o.trim()) {
+                            const optLetter = o.substring(0,1);
+                            const isChecked = q.saved_answer === optLetter ? "checked" : "";
+                            optsHtml += `
+                                <label class="option-item">
+                                    <input type="radio" name="q_${q.id}" value="${optLetter}" onchange="saveObjective(${q.id}, ${idx})" ${isChecked}>
+                                    <span>${o}</span>
+                                </label>`;
+                        }
+                    });
+                    inputArea = `<div class="options-list">${optsHtml}</div>`;
+                } 
+                else if (q.question_type === 'multiple') {
+                    typeName = "多选题";
+                    const opts = q.options ? q.options.split(' ') : [];
+                    let optsHtml = "";
+                    opts.forEach(o => {
+                        if(o.trim()) {
+                            const optLetter = o.substring(0,1);
+                            const isChecked = q.saved_answer.includes(optLetter) ? "checked" : "";
+                            optsHtml += `
+                                <label class="option-item">
+                                    <input type="checkbox" name="q_${q.id}" value="${optLetter}" onchange="saveObjective(${q.id}, ${idx})" ${isChecked}>
+                                    <span>${o}</span>
+                                </label>`;
+                        }
+                    });
+                    inputArea = `<div class="options-list">${optsHtml}</div>`;
+                }
+                else if (q.question_type === 'blank') {
+                    typeName = "填空题";
+                    inputArea = `<input type="text" class="blank-input" id="input_${q.id}" onblur="saveObjective(${q.id}, ${idx})" value="${q.saved_answer || ''}" placeholder="请在此处填写答案，离开后系统自动同步">`;
+                } 
+                else if (q.question_type === 'code') {
+                    typeName = "程序设计题";
+                    inputArea = `
+                        <div style="margin-bottom:0.75rem; font-size:0.9rem; color:#64748b; display:flex; gap:1.5rem;">
+                            <div>运行环境：<select id="lang_${q.id}" style="padding:0.2rem 0.4rem; border-radius:0.25rem;"><option value="python">Python 3</option><option value="c">C (GCC)</option></select></div>
+                            <div>时间限制: ${q.time_limit}ms</div>
+                        </div>
+                        <textarea class="code-textarea" id="text_${q.id}" placeholder="请编写符合标准的完备代码">${q.saved_answer || ''}</textarea>
+                    `;
+                    actionBtn = `
+                        <button class="btn-code-run" id="run_btn_${q.id}" onclick="submitCodeQuestion(${q.id}, ${idx})">运行自测并提交</button>
+                        <div id="res_panel_${q.id}" class="result-panel" style="margin-left:1rem; flex:1;"></div>
+                    `;
+                }
+
+                html += `
+                    <div class="question-card" id="q_card_${idx}">
+                        <div class="q-title">
+                            <span class="q-badge">${typeName} (${q.max_score}分)</span>
+                            <span>${idx + 1}. ${q.content}</span>
+                        </div>
+                        ${inputArea}
+                        <div class="actions">
+                            ${actionBtn}
+                        </div>
+                    </div>
+                `;
+            });
+
+            container.innerHTML = html;
+            gridContainer.innerHTML = gridHtml;
+            navControls.style.display = 'flex';
+
+            currentIdx = 0;
+            updateQuestionVisibility();
+            enableTabIndentation();
+
+            questionsData.forEach((q) => {
+                if(q.question_type === 'code' && q.saved_status) {
+                    const panel = document.getElementById(`res_panel_${q.id}`);
+                    if(panel) {
+                        panel.style.display = "inline-block";
+                        if(q.saved_status === '评测通过') {
+                            panel.className = "result-panel res-ac";
+                            panel.innerText = q.saved_status;
+                        } else {
+                            panel.className = "result-panel res-wa";
+                            panel.innerText = q.saved_status;
+                        }
+                    }
+                }
+            });
+
+        } catch (error) {
+            container.innerHTML = `<div class="no-exam-box"><h2 style="color:var(--danger)">网络连接异常：拉取试卷断流，请举手呼叫监考老师。</h2></div>`;
+        }
+    }
+
+    // 2. 控制视图显隐与按钮状态
+    function updateQuestionVisibility() {
+        questionsData.forEach((_, idx) => {
+            const card = document.getElementById(`q_card_${idx}`);
+            const navItem = document.getElementById(`nav_q_${idx}`);
+            if (card) {
+                if (idx === currentIdx) card.classList.add('active');
+                else card.classList.remove('active');
+            }
+            if (navItem) {
+                if (idx === currentIdx) navItem.classList.add('active-nav');
+                else navItem.classList.remove('active-nav');
+            }
+        });
+        document.getElementById('btnPrev').disabled = (currentIdx === 0);
+        document.getElementById('btnNext').disabled = (currentIdx === questionsData.length - 1);
+    }
+
+    // 3. 上一题/下一题按钮触发
+    function changeQuestion(step) {
+        let targetIdx = currentIdx + step;
+        if (targetIdx >= 0 && targetIdx < questionsData.length) {
+            currentIdx = targetIdx;
+            updateQuestionVisibility();
+        }
+    }
+
+    // 4. 答题卡格点直接切题
+    function switchQuestion(idx) {
+        if (idx >= 0 && idx < questionsData.length) {
+            currentIdx = idx;
+            updateQuestionVisibility();
+        }
+    }
+
+    // 5. 客观题静默同步
+    async function saveObjective(questionId, idx) {
+        if (examLocked || savingObjectiveSet.has(questionId)) return;
+
+        const navItem = document.getElementById(`nav_q_${idx}`);
+        let answer = "";
+
+        const checkboxes = document.querySelectorAll(`input[name="q_${questionId}"][type="checkbox"]`);
+        const radios = document.querySelectorAll(`input[name="q_${questionId}"][type="radio"]`);
+        
+        if (checkboxes.length > 0) {
+            let ansArr = [];
+            checkboxes.forEach(c => { if(c.checked) ansArr.push(c.value); });
+            answer = ansArr.sort().join("");
+        } else if (radios.length > 0) {
+            radios.forEach(r => { if(r.checked) answer = r.value; });
+        } else {
+            const inputEl = document.getElementById(`input_${questionId}`);
+            if (inputEl) answer = inputEl.value.trim();
+        }
+
+        if (!answer && (checkboxes.length > 0 || radios.length > 0)) return;
+
+        const formData = new URLSearchParams();
+        formData.append('student_id', studentId);
+        formData.append('exam_id', currentExamId);
+        formData.append('question_id', questionId);
+        formData.append('student_answer', answer);
+
+        savingObjectiveSet.add(questionId);
+        try {
+            const response = await fetch('/api/student/submit_objective', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData
+            });
+            const result = await response.json();
+            if (await handleServerRejection(response, result, "当前答题状态已失效")) return;
+            if (response.ok && result.status === 'success') {
+                if(navItem) {
+                    if(answer.length > 0) navItem.classList.add('completed');
+                    else navItem.classList.remove('completed');
+                }
+            }
+        } catch (e) {
+            console.error("暂存失败，请检查机房网络状态");
+        } finally {
+            savingObjectiveSet.delete(questionId);
+        }
+    }
+
+    // 6. 程序设计题自测
+    async function submitCodeQuestion(questionId, idx) {
+        if (examLocked || submittingCodeSet.has(questionId)) return;
+
+        const panel = document.getElementById(`res_panel_${questionId}`);
+        const navItem = document.getElementById(`nav_q_${idx}`);
+        const code = document.getElementById(`text_${questionId}`).value;
+        const lang = document.getElementById(`lang_${questionId}`).value;
+        const runBtn = document.getElementById(`run_btn_${questionId}`);
+
+        if (!code.trim()) { alert("不允许提交空白源程序"); return; }
+
+        submittingCodeSet.add(questionId);
+        if (runBtn) runBtn.disabled = true;
+        panel.className = "result-panel";
+        panel.style.color = "#1e293b";
+        panel.style.background = "#e2e8f0";
+        panel.style.border = "1px solid #cbd5e1";
+        panel.innerText = "评测中，请稍候...";
+        panel.style.display = "inline-block";
+
+        const formData = new URLSearchParams();
+        formData.append('student_id', studentId);
+        formData.append('exam_id', currentExamId);
+        formData.append('question_id', questionId);
+        formData.append('language', lang);
+        formData.append('student_code', code);
+
+        try {
+            const response = await fetch('/api/student/submit_code', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData
+            });
+            const result = await response.json();
+            if (await handleServerRejection(response, result, "当前答题状态已失效")) return;
+            
+            if (result.status === 'AC') {
+                panel.className = "result-panel res-ac";
+                panel.innerText = `评测通过，获得满分：${result.score} 分`;
+                if(navItem) navItem.classList.add('completed');
+            } else if (result.status === 'Compile Error') {
+                panel.className = "result-panel res-wa";
+                panel.innerText = `编译错误，得分：0分。`;
+                if(navItem) navItem.classList.add('completed');
+            } else {
+                panel.className = "result-panel res-wa";
+                panel.innerText = `未全过，状态：${result.status}，得分：${result.score} 分（通过率：${result.passed_count}/${result.total_count}）`;
+                if(navItem) navItem.classList.add('completed');
+            }
+        } catch (e) {
+            panel.className = "result-panel res-wa";
+            panel.innerText = "评测超时或网络断开";
+        } finally {
+            submittingCodeSet.delete(questionId);
+            if (runBtn && !examLocked) runBtn.disabled = false;
+        }
+    }
+
+    // 7. 代码框 Tab 键支持
+    function enableTabIndentation() {
+        document.body.addEventListener('keydown', function(e) {
+            if (e.key === 'Tab' && e.target.classList.contains('code-textarea')) {
+                e.preventDefault();
+                const textarea = e.target;
+                const start = textarea.selectionStart;
+                const end = textarea.selectionEnd;
+                textarea.value = textarea.value.substring(0, start) + "    " + textarea.value.substring(end);
+                textarea.selectionStart = textarea.selectionEnd = start + 4;
+            }
+        });
+    }
+
+    // 8. 秒级倒计时引擎
+    function startCountdown(remainingSeconds) {
+        if(timerInterval) clearInterval(timerInterval); 
+        
+        let totalSeconds = remainingSeconds;
+        const clockEl = document.getElementById('clock');
+        
+        renderClockText(totalSeconds, clockEl);
+        
+        timerInterval = setInterval(() => {
+            if (--totalSeconds < 0) {
+                clearInterval(timerInterval);
+                clockEl.innerText = "00:00:00";
+                alert("考试结束时间到，系统已关闭答题区域并收卷。");
+                executeExit(false);
+                return;
+            }
+            renderClockText(totalSeconds, clockEl);
+        }, 1000);
+    }
+
+    function renderClockText(totalSeconds, clockEl) {
+        let hours = Math.floor(totalSeconds / 3600);
+        let minutes = Math.floor((totalSeconds % 3600) / 60);
+        let seconds = totalSeconds % 60;
+        
+        hours = hours < 10 ? "0" + hours : hours;
+        minutes = minutes < 10 ? "0" + minutes : minutes;
+        seconds = seconds < 10 ? "0" + seconds : seconds;
+        
+        clockEl.innerText = `${hours}:${minutes}:${seconds}`;
+        
+        if(totalSeconds <= 900) {
+            clockEl.style.color = "var(--danger)";
+        }
+    }
+
+    // 9. 全局提交试卷（已升级：联动后端进行交卷锁死）
+    async function submitEntireExam() {
+        if (examLocked || finalizingExam || !currentExamId) return;
+
+        const totalQuestions = questionsData.length;
+        const completedQuestions = document.querySelectorAll('.grid-item.completed').length;
+        
+        let warnMsg = "确定要现在提交整张试卷并结束考试吗？交卷后系统将永久锁定您的身份，无法再次登入本考场！";
+        if(completedQuestions < totalQuestions) {
+            warnMsg = `【警示】检查到当前仍有 ${totalQuestions - completedQuestions} 道题目处于空白未答状态。\n\n` + warnMsg;
+        }
+        
+        if (confirm(warnMsg)) {
+            const formData = new URLSearchParams();
+            formData.append('student_id', studentId);
+            formData.append('exam_id', currentExamId);
+            finalizingExam = true;
+            lockExamInteractions(true);
+
+            try {
+                const response = await fetch('/api/student/finalize_exam', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                });
+                const result = await response.json();
+                
+                if (response.ok && result.status === 'success') {
+                    executeExit(true);
+                } else if (!(await handleServerRejection(response, result, "交卷状态失效"))) {
+                    lockExamInteractions(false);
+                    finalizingExam = false;
+                    alert(result.detail || "交卷未成功：机房服务器未能正确锁定您的准考状态，请立刻举手呼叫监考老师！");
+                }
+            } catch (e) {
+                lockExamInteractions(false);
+                finalizingExam = false;
+                alert("网络异常断开：无法连接至局域网服务器，状态锁定失败！请勿关闭本浏览器，立刻举手呼叫监考老师手工收卷！");
+            }
+        }
+    }
+
+    // 10. 退出系统清理缓存
+    function executeExit(showSuccessAlert = true) {
+        lockExamInteractions(true);
+        if(timerInterval) clearInterval(timerInterval);
+        localStorage.clear(); 
+        if (showSuccessAlert) {
+            alert("交卷状态已成功锁定，正在安全登出系统...");
+        }
+        window.location.href = '/static/student_login.html';
+    }
+</script>
+</body>
+</html>

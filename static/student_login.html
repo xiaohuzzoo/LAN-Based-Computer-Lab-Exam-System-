@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>无网机房考试系统 - 学生登录</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        body { background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; height: 100vh; }
+        .login-card { background: var(--card-bg); padding: 2.5rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.05); width: 100%; max-width: 420px; border: 1px solid var(--border); }
+        .header { text-align: center; margin-bottom: 2rem; }
+        .header h1 { font-size: 1.5rem; font-weight: 700; color: #0f172a; margin-bottom: 0.5rem; }
+        .header p { font-size: 0.875rem; color: #64748b; }
+        .form-group { margin-bottom: 1.25rem; }
+        .form-group label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.5rem; color: #475569; }
+        .form-group input { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 0.5rem; font-size: 1rem; outline: none; transition: all 0.2s; }
+        .form-group input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
+        .btn { width: 100%; padding: 0.75rem; background: var(--primary); color: white; border: none; border-radius: 0.5rem; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.2s; margin-top: 0.5rem; }
+        .btn:hover { background: var(--primary-hover); }
+        .alert { padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.875rem; margin-bottom: 1.25rem; display: none; }
+        .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fee2e2; }
+        .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #dcfce7; }
+    </style>
+</head>
+<body>
+
+<div class="login-card">
+    <div class="header">
+        <h1>🚀 局域网考试系统</h1>
+        <p>学生身份验证登录</p>
+    </div>
+
+    <div id="alertBox" class="alert"></div>
+
+    <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="form-group">
+            <label for="studentId">学号 (10位数字)</label>
+            <input type="text" id="studentId" placeholder="例如：2301020131" required maxlength="10">
+        </div>
+        <div class="form-group">
+            <label for="studentName">姓名</label>
+            <input type="text" id="studentName" placeholder="请填入真实姓名" required>
+        </div>
+        <button type="submit" class="btn">进入系统</button>
+    </form>
+</div>
+
+<script>
+    async function handleLogin(event) {
+        event.preventDefault(); // 阻止表单默认刷新页面
+        
+        const studentId = document.getElementById('studentId').value.strip ? document.getElementById('studentId').value.strip() : document.getElementById('studentId').value;
+        const studentName = document.getElementById('studentName').value;
+        const alertBox = document.getElementById('alertBox');
+
+        // 使用 URLSearchParams 模拟 HTML 表单格式发给 FastAPI 的 Form(...) 接收端
+        const formData = new URLSearchParams();
+        formData.append('student_id', studentId);
+        formData.append('student_name', studentName);
+
+        try {
+            // 发起原生网络请求，直连后端登录接口
+            const response = await fetch('/api/student/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData
+            });
+
+            const result = await response.json();
+
+            if (response.ok && result.status === 'success') {
+                // 登录成功提示
+                alertBox.className = "alert alert-success";
+                alertBox.innerText = result.message;
+                alertBox.style.display = "block";
+
+                // ✨ 核心操作：将学生个人信息存在浏览器本地缓存中，供答题页拉取数据
+                localStorage.setItem('student_id', result.data.student_id);
+                localStorage.setItem('student_name', result.data.student_name);
+                localStorage.setItem('class_name', result.data.class_name);
+
+                // 延迟 1.5 秒后自动跳转到答题主页
+                setTimeout(() => {
+                    window.location.href = '/static/student_exam.html';
+                }, 1500);
+
+            } else {
+                // 登录失败（学号不存在或名字对不上）
+                alertBox.className = "alert alert-error";
+                alertBox.innerText = result.detail || result.message || "登录失败，请核对信息";
+                alertBox.style.display = "block";
+            }
+        } catch (error) {
+            alertBox.className = "alert alert-error";
+            alertBox.innerText = "网络异常：无法连接至机房服务器";
+            alertBox.style.display = "block";
+        }
+    }
+</script>
+
+</body>
+</html>
